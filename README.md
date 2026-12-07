@@ -30,7 +30,7 @@ Fully automated daily screener that refreshes technical indicators for ~6,200 NS
 
 ---
 
-### 🤖 Multi-Agent Test Automation Framework *(Public)*
+### 🤖 Multi-Agent Test Automation Framework *(Private)*
 > AI agents that take a Jira story to a reviewed, executed test pull request
 
 A six-agent pipeline — Impact Analyst → Test Designer → Coder → Reviewer → Runner → Reporter — that takes a Jira story to a reviewed, executed pull request. There is no orchestrator: state lives in Jira labels, marker comments and the PR, and a person approves at every gate.
