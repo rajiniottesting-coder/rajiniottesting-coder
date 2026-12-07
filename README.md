@@ -31,20 +31,59 @@ Fully automated daily screener that refreshes technical indicators for ~6,200 NS
 ---
 
 ### 🤖 Multi-Agent Test Automation Framework *(Private)*
-> AI agents that take a Jira story to a reviewed, executed test pull request
+> Six AI agents that take a Jira story to a reviewed, executed test pull request — and keep the existing tests right when the application changes
 
-A six-agent pipeline — Impact Analyst → Test Designer → Coder → Reviewer → Runner → Reporter — that takes a Jira story to a reviewed, executed pull request. There is no orchestrator: state lives in Jira labels, marker comments and the PR, and a person approves at every gate.
+A reusable, application-agnostic framework. A new story goes from acceptance criteria to test cases, Playwright + BDD code, an AI code review, a browser run and a verdict on the Jira story. A story that **changes** behaviour first gets an impact analysis: which existing tests it breaks, ranked with evidence, for a person to decide. There is no orchestrator: each agent runs in its own CI job, state lives in Jira labels, marker comments and the pull request, and **a person approves at every gate** — the pipeline never merges its own code.
 
-**Stack**: Python · Playwright · pytest-bdd · any OpenAI-compatible LLM · Pydantic · Jira Cloud · GitHub Actions
-**Highlights**:
-- **Change-impact analysis (Agent 0)** — a code graph (scenario → step → method → selector) plus LLM judgement finds the existing tests a changed story affects; a person approves, rejects or retires each one, and a closed-unmerged PR is undone automatically
-- Plan-then-generate code, one file at a time, behind a 29-check static validator gate with targeted repair
-- Every model reply validated against a Pydantic schema; every model writer grounded in real method signatures
-- Swappable tools behind two Protocols (Tracker, RepoHost); per-story token and cost ledger posted to Jira
-- Nearly 3,000 offline unit tests, including a guard that fails if any framework file names the application under test
+**Stack**: Python · Playwright · pytest-bdd · Page Object Model · any OpenAI-compatible LLM · Pydantic · Jira Cloud · GitHub Actions · Allure
 
-**Engineering principles**: application-agnostic framework code (verified by swapping in a different target app), validator/repair loops, adversarial break-it verification for every guard
-**Status**: Active development — Agent 0 live and in validation
+#### The six agents
+
+| # | Agent | What it does | Model calls |
+|:-:|---|---|---|
+| 0 | **Impact Analyst** | For a change story, finds the existing tests it affects through three layers — a structural code graph (scenario → step → page method → selector), word-overlap similarity, and model judgement that must cite a graph path or a verbatim step — then ranks them and opens an Impact Review. Hands the decisions over, opens a context-update PR for stale app notes, and undoes everything if the story's PR is closed unmerged. Also comments on every PR that changes page objects or the inventory, and turns nightly selector drift into an inventory-update PR | 2 to analyse, up to 2 for the context update; 0 on PR and drift checks |
+| 1 | **Test Designer** | Drafts the fewest test cases that cover the story as Jira Test Case issues, with a coverage map naming the test that verifies each acceptance criterion; for a change story, revises approved tests in place and adds only what is missing | 1 |
+| 2 | **Coder** | Plans the code, writes it one file at a time, grounded in real method signatures, behind a 37-check static validator gate with targeted repair, then opens the PR. Splices revised scenarios into the files that own them, fixes what a reviewer asks for (`/fix`), and drafts a missing page-object method when it has to refuse a story | 1 plan + 1 per file + 2 audits |
+| 3 | **Reviewer** | Reviews only the changed lines; may block only by naming a concrete failure, which Agent 4's run on the same commit can refute | 1 |
+| 4 | **Runner** | Runs the framework's unit suite, then the BDD tests in a real browser on the PR; runs all of `main` every night and raises one defect per test that fails twice | 0 |
+| 5 | **Reporter** | Posts the verdict, failure evidence and the story's model cost to Jira; scores Agent 0's prediction (recall and precision) on change stories | 1 |
+
+Measured: a clean new story takes **9 model calls (about $1.21)**; a change story with all six agents ran **13 calls ($1.54)**.
+
+#### Features
+
+**Change-impact analysis (Agent 0)**
+- Impact Review where a person approves, rejects or retires each affected test; every revision is snapshotted and can be undone
+- Deterministic ranking that can never place a test above the model's own verdict; verdicts with no real evidence are dropped
+- Three triggers: change stories, pull requests touching page objects or the inventory, and the nightly drift report
+
+**Code generation that has to prove itself**
+- Plan-then-generate, one file at a time; a failure becomes a repair prompt naming the file and the rule, and only broken files are regenerated
+- Every model reply parsed through a Pydantic schema (35 models); one repair attempt, then it stops before any side effect
+- Every acceptance criterion must map to a step that can fail — a removed field needs a step proving it is gone
+- Stories in flight never collide: a story waits rather than write a file another open PR is changing
+- `ai-update` splices only changed scenarios; `ai-regenerate` rewrites a story's code on a fresh branch
+- A refused story restarts by itself once a person merges the missing method or inventory entry
+
+**A self-maintaining application inventory**
+- Selectors captured by crawling the live app with Playwright, ranked in Playwright's recommended order, and measured on the page before they are written
+- Nightly Inventory Health check: stale, ambiguous or missing selectors become an inventory-update PR; a page the server failed to serve is reported apart from real drift
+- Missing pages explored and proposed as a PR; a selector that changed on `main` is healed before any defect is raised
+
+**Running, reporting and operations**
+- Browser runs take turns across PRs; flaky tests are retried once and named, never hidden; an application outage is reported apart from test failures
+- Reports on GitHub Pages: Allure, a results history, a dashboard, a traceability matrix (story → criterion → test case → scenario → result → defect) and a PDF summary
+- Per-story token and cost ledger on the Jira story; budgets per story ($8) and per day ($100) checked before every model call
+- One pipeline health issue in Jira instead of watching the Actions tab: failing schedules, expiring credentials, outages, budget alerts
+- 17 GitHub Actions workflows — agents on a business-hours schedule that start each other when work arrives, plus a sweeper, Done-on-merge, artifact cleanup and a prompt-regression check for prompt changes
+
+**Built to be reused**
+- Everything app-specific lives in config, the inventory JSON, app notes and one reference trio; onboarding a new app means editing configuration, never agent code
+- Tracker and code host behind two Protocols (Jira and GitHub today), with the whole pipeline also tested against fakes of both
+- About 5,200 offline unit tests, running in about a minute on all CPUs, including a guard that fails if any framework file names the application under test
+
+**Engineering principles**: application-agnostic framework code, deterministic code deciding what the model only proposes, validator/repair loops, every fix proven live on a real story before it counts as done
+**Status**: Active development — all six agents live and validated on a demo e-commerce application
 
 🔗 [View Repository](https://github.com/rajiniottesting-coder/multi-agent-test-automation)
 
@@ -65,7 +104,7 @@ Coursework notebooks (Semester 1, Programming in AI) — Python, NumPy, pandas, 
 
 **Languages**: Python · SQL
 **AI/ML**: LLM integration (Claude, OpenAI-compatible APIs) · LangChain · TensorFlow · PyTorch · scikit-learn
-**Test Automation**: Playwright · pytest · pytest-bdd · multi-agent pipelines · change-impact analysis · Jira Cloud
+**Test Automation**: Playwright · pytest · pytest-bdd · Allure · multi-agent pipelines · change-impact analysis · self-maintaining locator inventory · Jira Cloud
 **Data & Finance**: pandas · SQLite · openpyxl · NSE/BSE market data
 **DevOps**: GitHub Actions · CI/CD pipelines · branch protection · regression testing
 
